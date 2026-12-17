@@ -18,6 +18,7 @@ try {
   const schema = JSON.parse(readFileSync(join(plugins, 'homebridge-mi-desk-lamp-miio/config.schema.json')));
   const platform = schema.pluginAlias;
   assert.equal(schema.pluginType, 'platform');
+  assert.deepEqual(schema.schema.required, ['ip', 'token']);
   const hb = name => import(pathToFileURL(join(plugins, 'homebridge/dist', name + '.js')));
   const { User } = await hb('user');
   User.setStoragePath(dir);
@@ -36,6 +37,8 @@ try {
   const accessories = server.bridgeService.bridge.bridgedAccessories;
   assert.equal(accessories.length, 1);
   assert.equal(accessories[0].displayName, 'Mi Desk Lamp');
+  const id = server.api.hap.uuid.generate('MiDeskLampMiio:MJTD01YL');
+  assert.equal(accessories[0].UUID, id);
   const bulb = accessories[0].getService(Service.Lightbulb);
   const power = bulb.getCharacteristic(Characteristic.On);
   const bright = bulb.getCharacteristic(Characteristic.Brightness);
@@ -78,7 +81,31 @@ try {
     ct.once('change', () => { clearTimeout(timer); resolve(); });
   });
   assert.deepEqual([power.value, bright.value, ct.value], [true, 12, 370]);
-  console.log('Packed plugin passed Homebridge 2.5.1 startup, controls, recovery and polling.');
+  await server.teardown();
+  const cache = readFileSync(join(dir, 'accessories', 'cachedAccessories'), 'utf8');
+  assert.equal(JSON.parse(cache).length, 1);
+  assert.ok(!cache.includes(lamp.token));
+
+  const config = JSON.parse(readFileSync(User.configPath()));
+  config.platforms[0].name = 'Reading Lamp';
+  writeFileSync(User.configPath(), JSON.stringify(config));
+  server = new Server({ customPluginPath: plugins, strictPluginResolution: true });
+  await server.start();
+  const restored = server.bridgeService.bridge.bridgedAccessories;
+  assert.equal(restored.length, 1);
+  assert.equal(restored[0].UUID, id);
+  assert.equal(restored[0].displayName, 'Reading Lamp');
+  const bulbs = restored[0].services.filter(service => service.UUID === Service.Lightbulb.UUID);
+  assert.equal(bulbs.length, 1);
+  assert.equal(await bulbs[0].getCharacteristic(Characteristic.Brightness).handleGetRequest(), 12);
+  await server.teardown();
+
+  delete config.platforms[0].token;
+  writeFileSync(User.configPath(), JSON.stringify(config));
+  server = new Server({ customPluginPath: plugins, strictPluginResolution: true });
+  await server.start();
+  assert.equal(server.bridgeService.bridge.bridgedAccessories.length, 0);
+  console.log('Packed plugin passed Homebridge 2.5.1 controls, recovery, polling and restart.');
 } finally {
   await server?.teardown();
   lamp?.close();

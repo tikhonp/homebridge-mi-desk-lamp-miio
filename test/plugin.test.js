@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const { EventEmitter } = require('node:events');
 const simulate = require('./lamp');
 const Miio = require('../miio');
 const schema = require('../config.schema.json');
@@ -12,12 +13,19 @@ require('..')({ registerPlatform(alias, constructor) {
 } });
 
 test('invalid settings skip the accessory and never log the token', () => {
-  for (const config of [{ ip: '300.0.0.1', token: 'f'.repeat(32) }, { ip: '127.0.0.1', token: 'invalid-token' }]) {
+  for (const config of [undefined, null, { ip: '300.0.0.1', token: 'f'.repeat(32) }, { ip: '127.0.0.1', token: 'invalid-token' }]) {
     const errors = [];
-    const platform = new Platform({ error: msg => errors.push(msg) }, config);
-    platform.accessories(list => assert.deepEqual(list, []));
+    const cached = {};
+    const removed = [];
+    const api = new EventEmitter();
+    api.unregisterPlatformAccessories = (plugin, alias, list) => removed.push(...list);
+    const platform = new Platform({ error: msg => errors.push(msg) }, config, api);
+    platform.configureAccessory(cached);
+    assert.deepEqual(removed, []);
+    api.emit('didFinishLaunching');
+    assert.deepEqual(removed, [cached]);
     assert.equal(errors.length, 1);
-    assert.ok(!errors[0].includes(config.token));
+    if (config) assert.ok(!errors[0].includes(config.token));
   }
 });
 

@@ -3,6 +3,8 @@
 const { isIPv4 } = require('node:net');
 const Miio = require('./miio');
 
+const plugin = 'homebridge-mi-desk-lamp-miio';
+const platform = 'MiDeskLampMiio';
 const mireds = kelvin => Math.round(1000000 / kelvin);
 const coolest = mireds(6500);
 const warmest = mireds(2700);
@@ -29,27 +31,52 @@ function decode(result) {
 
 class DeskLamp {
   constructor(log, config, api) {
-    const ip = String(config.ip ?? '').trim();
-    const token = String(config.token ?? '').trim();
+    this.api = api;
+    this.cached = [];
+    api.once('didFinishLaunching', () => {
+      try {
+        this.start();
+      } catch (error) {
+        log.error('Could not set up the lamp: ' + error.message);
+      }
+    });
+    const ip = String(config?.ip ?? '').trim();
+    const token = String(config?.token ?? '').trim();
     if (!isIPv4(ip) || !/^[0-9a-f]{32}$/i.test(token)) {
       log.error('Enter a lamp IPv4 address and a 32-character hexadecimal miIO token in Settings.');
       return;
     }
 
     this.name = String(config.name ?? '').trim() || 'Mi Desk Lamp';
-    this.uuid_base = 'MJTD01YL';
     this.device = new Miio(ip, token);
     this.queue = Promise.resolve();
     this.log = log;
     this.hap = api.hap;
+    // Preserve the accessory ID from the static platform in 1.0.1.
+    this.id = api.hap.uuid.generate(platform + ':MJTD01YL');
+  }
 
-    const { Service, Characteristic } = api.hap;
-    const info = new Service.AccessoryInformation()
+  configureAccessory(accessory) {
+    this.cached.push(accessory);
+  }
+
+  start() {
+    // Homebridge adds cached accessories to the bridge before this event.
+    const cached = this.device && this.cached.find(item => item.UUID === this.id);
+    const stale = this.cached.filter(item => item !== cached);
+    if (stale.length) this.api.unregisterPlatformAccessories(plugin, platform, stale);
+    if (!this.device) return;
+
+    const { Service, Characteristic } = this.hap;
+    const accessory = cached ?? new this.api.platformAccessory(this.name, this.id);
+    accessory.updateDisplayName?.(this.name);
+    accessory.getService(Service.AccessoryInformation)
+      .setCharacteristic(Characteristic.Name, this.name)
       .setCharacteristic(Characteristic.Manufacturer, 'Xiaomi')
       .setCharacteristic(Characteristic.Model, 'MJTD01YL')
-      .setCharacteristic(Characteristic.SerialNumber, this.uuid_base);
-    const bulb = new Service.Lightbulb(this.name);
-    this.services = [info, bulb];
+      .setCharacteristic(Characteristic.SerialNumber, 'MJTD01YL');
+    const bulb = accessory.getService(Service.Lightbulb) ?? accessory.addService(Service.Lightbulb, this.name);
+    bulb.setCharacteristic(Characteristic.Name, this.name);
     this.power = bulb.getCharacteristic(Characteristic.On)
       .onGet(async () => (await this.read()).on)
       .onSet(value => this.write('set_power', value ? 'on' : 'off'));
@@ -69,21 +96,14 @@ class DeskLamp {
       .onGet(async () => (await this.read()).ct)
       .onSet(value => this.write('set_ct_abx', kelvin(value)));
 
+    if (cached) this.api.updatePlatformAccessories([accessory]);
+    else this.api.registerPlatformAccessories(plugin, platform, [accessory]);
+
     // Pick up changes from the physical dial without blocking bridge startup.
     const poll = () => this.read().catch(() => {});
-    api.once('didFinishLaunching', () => {
-      poll();
-      const timer = setInterval(poll, 10000);
-      api.once('shutdown', () => clearInterval(timer));
-    });
-  }
-
-  accessories(callback) {
-    callback(this.services ? [this] : []);
-  }
-
-  getServices() {
-    return this.services;
+    poll();
+    const timer = setInterval(poll, 10000);
+    this.api.once('shutdown', () => clearInterval(timer));
   }
 
   // HomeKit can read or write several characteristics in parallel.
@@ -134,4 +154,4 @@ class DeskLamp {
   }
 }
 
-module.exports = api => api.registerPlatform('MiDeskLampMiio', DeskLamp);
+module.exports = api => api.registerPlatform(platform, DeskLamp);
