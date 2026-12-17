@@ -1,7 +1,7 @@
 {
   "name": "homebridge-mi-desk-lamp-miio",
   "displayName": "Mi Desk Lamp (miIO)",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Local Homebridge control for the original Xiaomi Mi Desk Lamp (MJTD01YL, yeelink.light.lamp1).",
   "author": "tikhonp",
   "repository": {
