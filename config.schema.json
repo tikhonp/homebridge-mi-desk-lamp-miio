@@ -1,0 +1,29 @@
+{
+  "pluginAlias": "MiDeskLampMiio",
+  "pluginType": "platform",
+  "singular": true,
+  "headerDisplay": "Original Xiaomi Mi Desk Lamp (MJTD01YL)",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "ip": {
+        "title": "Lamp IPv4 address",
+        "type": "string",
+        "format": "ipv4",
+        "required": true
+      },
+      "token": {
+        "title": "Local miIO token (32 hexadecimal characters)",
+        "type": "string",
+        "format": "password",
+        "pattern": "^[0-9a-fA-F]{32}$",
+        "required": true
+      },
+      "name": {
+        "title": "Lamp name",
+        "type": "string",
+        "default": "Mi Desk Lamp"
+      }
+    }
+  }
+}
