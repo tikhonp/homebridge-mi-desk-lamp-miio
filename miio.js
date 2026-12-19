@@ -22,21 +22,23 @@ class Miio {
     this.id = randomInt(1, 1000000);
   }
 
-  async call(method, params) {
+  async call(method, params, abort) {
     // All four supported methods are idempotent. Retry a lost datagram once.
     for (let attempt = 0; ; attempt++) {
+      if (abort?.aborted) throw new Error('Cancelled');
       try {
-        return await this.exchange({ id: ++this.id, method, params });
+        return await this.exchange({ id: ++this.id, method, params }, abort);
       } catch (error) {
-        if (error.name !== 'AbortError') throw error;
+        if (abort?.aborted || error.name !== 'AbortError') throw error;
         if (attempt) throw new Error('No miIO response. Check the IP, token and UDP port 54321.');
       }
     }
   }
 
-  async exchange(request) {
+  async exchange(request, abort) {
     const socket = createSocket('udp4');
-    const signal = AbortSignal.timeout(1200);
+    const timeout = AbortSignal.timeout(1200);
+    const signal = abort ? AbortSignal.any([timeout, abort]) : timeout;
     try {
       // A connected socket accepts replies only from this lamp and port.
       socket.connect(54321, this.ip);

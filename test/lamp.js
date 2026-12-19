@@ -5,9 +5,9 @@ const { createSocket } = require('node:dgram');
 const { randomBytes, createHash, createCipheriv, createDecipheriv } = require('node:crypto');
 const { once } = require('node:events');
 
-async function simulate(handle) {
+async function simulate(handle, { ip = '127.0.0.1', token: hex } = {}) {
   const socket = createSocket('udp4');
-  const token = randomBytes(16);
+  const token = hex ? Buffer.from(hex, 'hex') : randomBytes(16);
   const md5 = data => createHash('md5').update(data).digest();
   const key = md5(token);
   const iv = md5(Buffer.concat([key, token]));
@@ -40,9 +40,16 @@ async function simulate(handle) {
       send(data);
     });
   });
-  socket.bind(54321, '127.0.0.1');
-  await once(socket, 'listening');
-  return { ip: '127.0.0.1', token: token.toString('hex'), calls, close: () => socket.close() };
+  try {
+    socket.bind(54321, ip);
+    await once(socket, 'listening');
+  } catch (error) {
+    socket.close();
+    throw error;
+  }
+  let closed;
+  const close = () => closed ??= new Promise(resolve => socket.close(resolve));
+  return { ip, token: token.toString('hex'), calls, close };
 }
 
 module.exports = simulate;
